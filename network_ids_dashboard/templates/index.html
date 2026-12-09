@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Intrusion Detection System</title>
+<style>
+:root{color-scheme:dark;--bg:#0a1220;--panel:#111d30;--line:#263850;--muted:#9aabc1;--text:#edf3fb;--blue:#49a6ff;--red:#ff6577;--amber:#f3bd55}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,Segoe UI,Arial,sans-serif}
+header{padding:25px 5%;background:#0e1a2c;border-bottom:1px solid var(--line)}h1{margin:0;font-size:25px}header p{margin:5px 0 0;color:var(--muted)}
+main{width:min(1450px,92%);margin:25px auto}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.controls{padding:16px;display:flex;gap:10px;align-items:end;flex-wrap:wrap}.field label{display:block;color:var(--muted);font-size:12px;margin-bottom:5px}
+select,input,button{padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#0b1728;color:var(--text);font:inherit}
+select{min-width:230px}button{cursor:pointer;font-weight:650}button.primary{background:var(--blue);color:#061426;border-color:var(--blue)}button.stop{background:#542c37;border-color:#78404d}button.danger{background:#632d37;border-color:#8d3c49}button:disabled{opacity:.45;cursor:not-allowed}#message{color:var(--muted);margin-left:auto}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:15px 0}.stat{padding:15px}.stat small{color:var(--muted);display:block}.stat strong{font-size:23px}
+.grid{display:grid;grid-template-columns:1.25fr 1fr;gap:15px}.section-head{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}.section-head h2{font-size:16px;margin:0}.scroll{max-height:390px;overflow:auto}table{width:100%;border-collapse:collapse;min-width:650px}th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);font-size:12px;white-space:nowrap}th{position:sticky;top:0;background:#17263d;color:#b8c9de;z-index:1}
+.severity{font-weight:700}.High{color:var(--red)}.Medium{color:var(--amber)}.Low{color:#83c5ff}.muted{color:var(--muted)}.response{padding:15px;margin-top:15px}.response h2{font-size:16px;margin:0 0 10px}.response-row{display:flex;gap:9px;flex-wrap:wrap}.response input{min-width:250px;flex:1}.note{color:var(--muted);font-size:12px;margin:13px 2px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}@media(max-width:520px){.stats{grid-template-columns:1fr}#message{width:100%;margin:3px 0}}
+</style></head>
+<body>
+<header><h1>Network Intrusion Detection System</h1><p>Network monitoring · Rule-based threat detection · Alerting · Manual response</p></header>
+<main>
+<section class="panel controls">
+ <div class="field"><label for="iface">Network interface</label><select id="iface">{% for interface in interfaces %}<option value="{{interface}}">{{interface}}</option>{% endfor %}</select></div>
+ <button class="primary" id="start">Start monitoring</button><button class="stop" id="stop" disabled>Stop</button><button id="clear">Clear data</button><span id="message">Select an interface to begin.</span>
+</section>
+<section class="stats">
+ <div class="panel stat"><small>Monitoring status</small><strong id="state">Stopped</strong></div>
+ <div class="panel stat"><small>Packets inspected</small><strong id="packets">0</strong></div>
+ <div class="panel stat"><small>Alerts generated</small><strong id="alertCount">0</strong></div>
+ <div class="panel stat"><small>Blocked IPs (this session)</small><strong id="blockedCount">0</strong></div>
+</section>
+<section class="grid">
+ <div class="panel"><div class="section-head"><h2>Security alerts</h2><span class="muted">Newest first</span></div>
+  <div class="scroll"><table><thead><tr><th>Time</th><th>Severity</th><th>Source IP</th><th>Detection</th><th>Details</th></tr></thead><tbody id="alertRows"><tr><td colspan="5" class="muted">No alerts yet.</td></tr></tbody></table></div>
+ </div>
+ <div class="panel"><div class="section-head"><h2>Live network activity</h2><span class="muted">Latest 500 packets</span></div>
+  <div class="scroll"><table><thead><tr><th>Time</th><th>Source</th><th>Destination</th><th>Protocol</th><th>Dst port</th><th>Length</th></tr></thead><tbody id="packetRows"><tr><td colspan="6" class="muted">No packets yet.</td></tr></tbody></table></div>
+ </div>
+</section>
+<section class="panel response">
+ <h2>Manual response — firewall block / unblock</h2>
+ <div class="response-row"><input id="ip" placeholder="Source IP address from an alert"><button class="danger" id="block">Block IP</button><button id="unblock">Unblock IP</button></div>
+ <p class="note">Blocking changes the host firewall and may interrupt legitimate traffic. Verify the source IP before applying. Requires administrator/root privileges. This is a manual action; the IDS does not automatically block hosts.</p>
+</section>
+<p class="note">Detection rules are simple heuristics for learning and demonstration, not a replacement for tuned Snort/Suricata rules. A threshold alert is not proof of an attack. Capture only traffic you are authorized to monitor.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function msg(t){$('message').textContent=t}
+async function post(url,data={}){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const j=await r.json();if(!r.ok||j.ok===false)throw new Error(j.message||'Request failed');return j}
+$('start').onclick=async()=>{try{msg((await post('/api/start',{interface:$('iface').value})).message)}catch(e){msg(e.message)}await refresh()};
+$('stop').onclick=async()=>{try{msg((await post('/api/stop')).message)}catch(e){msg(e.message)}await refresh()};
+$('clear').onclick=async()=>{try{msg((await post('/api/clear')).message)}catch(e){msg(e.message)}await refresh()};
+async function respond(action){const ip=$('ip').value.trim();if(!ip){msg('Enter an IP address first.');return}if(action==='block'&&!confirm(`Block ${ip} in the local firewall? This may interrupt legitimate traffic.`))return;try{msg((await post('/api/respond',{ip,action})).message)}catch(e){msg(e.message)}await refresh()}
+$('block').onclick=()=>respond('block');$('unblock').onclick=()=>respond('unblock');
+function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function refresh(){try{const d=await(await fetch('/api/status')).json();$('state').textContent=d.running?'Running':'Stopped';$('packets').textContent=d.packet_count;$('alertCount').textContent=d.alert_count;$('blockedCount').textContent=d.blocked_ips.length;$('start').disabled=d.running;$('stop').disabled=!d.running;$('iface').disabled=d.running;
+$('alertRows').innerHTML=d.alerts.length?d.alerts.map(a=>`<tr><td>${esc(a.time)}</td><td class="severity ${esc(a.severity)}">${esc(a.severity)}</td><td>${esc(a.source)}</td><td>${esc(a.type)}</td><td>${esc(a.detail)}</td></tr>`).join(''):'<tr><td colspan="5" class="muted">No alerts yet.</td></tr>';
+$('packetRows').innerHTML=d.packets.length?d.packets.map(p=>`<tr><td>${esc(p.time)}</td><td>${esc(p.source)}</td><td>${esc(p.destination)}</td><td>${esc(p.protocol)}</td><td>${esc(p.destination_port)}</td><td>${esc(p.length)}</td></tr>`).join(''):'<tr><td colspan="6" class="muted">No packets yet.</td></tr>';
+}catch(e){msg('Dashboard refresh failed.')}}refresh();setInterval(refresh,1200);
+</script></body></html>

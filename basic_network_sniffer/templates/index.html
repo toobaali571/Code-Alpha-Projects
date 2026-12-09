@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basic Network Sniffer</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#111c2f;--line:#26364f;--muted:#9aabc2;--text:#edf3fb;--accent:#48a6ff;--red:#ff6878;--green:#62d5a5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 Segoe UI,Arial,sans-serif}
+header{padding:25px 5%;border-bottom:1px solid var(--line);background:#0e192b}h1{margin:0;font-size:25px}header p{margin:5px 0;color:var(--muted)}
+main{width:min(1400px,92%);margin:25px auto}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.controls{padding:17px;display:flex;gap:11px;align-items:end;flex-wrap:wrap}.field label{display:block;color:var(--muted);font-size:12px;margin-bottom:5px}
+select,button{border-radius:8px;padding:10px 13px;border:1px solid var(--line);background:#0c1728;color:var(--text);font:inherit}select{min-width:280px}button{cursor:pointer;font-weight:650}button.primary{background:var(--accent);color:#071525;border-color:var(--accent)}button.stop{background:#542c37;border-color:#78404d}button:disabled{opacity:.45;cursor:not-allowed}
+#message{color:var(--muted);margin-left:auto;max-width:440px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:15px 0}.stat{padding:15px}.stat small{display:block;color:var(--muted)}.stat strong{font-size:23px}
+.notice{padding:13px 16px;margin:12px 0;color:#d9e7f7;font-size:13px}.error{color:#ff9ca7}.good{color:var(--green)}
+.table-wrap{overflow:hidden}.table-head{padding:14px 17px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}.scroll{max-height:510px;overflow:auto}table{width:100%;border-collapse:collapse;min-width:900px}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:12px;white-space:nowrap}th{position:sticky;top:0;background:#17253b;color:#b9c9dd}.tag{color:#83c5ff;font-weight:700}.payload{max-width:260px;overflow:hidden;text-overflow:ellipsis;color:#a8b9d0}.muted{color:var(--muted)}
+@media(max-width:650px){.stats{grid-template-columns:1fr}#message{width:100%;margin:5px 0 0}}
+</style></head>
+<body>
+<header><h1>Basic Network Sniffer</h1><p>Live packet capture and protocol inspection dashboard</p></header>
+<main>
+<section class="panel controls">
+ <div class="field"><label for="interface">Network interface</label><select id="interface">
+ {% for iface in interfaces %}<option value="{{iface.name}}">{{iface.name}}</option>{% endfor %}
+ </select></div>
+ <button class="primary" id="start">Start capture</button><button class="stop" id="stop" disabled>Stop capture</button><button id="clear">Clear packets</button>
+ <span id="message">Choose the interface currently connected to your network.</span>
+</section>
+<section class="panel notice">
+ <b>Before capturing:</b> Run the terminal as Administrator on Windows or use sudo on Linux. On Windows, install Npcap. Generate traffic (open a website or run ping) after starting capture.
+ <div id="error" class="error"></div>
+</section>
+<section class="stats">
+ <div class="panel stat"><small>Capture status</small><strong id="state">Stopped</strong></div>
+ <div class="panel stat"><small>Packets captured</small><strong id="count">0</strong></div>
+ <div class="panel stat"><small>Selected interface</small><strong id="activeInterface" style="font-size:16px">—</strong></div>
+</section>
+<section class="panel table-wrap">
+ <div class="table-head"><b>Captured packets</b><span class="muted">Newest first · up to 500 packets</span></div>
+ <div class="scroll"><table><thead><tr><th>Time</th><th>Source IP</th><th>Destination IP</th><th>Protocol</th><th>Source port</th><th>Destination port</th><th>Length</th><th>Payload preview (hex)</th></tr></thead>
+ <tbody id="packetRows"><tr><td colspan="8" class="muted">No packets captured yet.</td></tr></tbody></table></div>
+</section>
+<p class="muted" style="font-size:12px">Capture only traffic you are authorized to monitor. HTTPS/TLS application data is encrypted; this tool does not decrypt it.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function msg(t){$('message').textContent=t}
+async function post(url,data={}){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const j=await r.json();if(!r.ok||j.ok===false)throw new Error(j.message||'Request failed');return j}
+$('start').onclick=async()=>{try{msg((await post('/api/start',{interface:$('interface').value})).message);$('error').textContent=''}catch(e){msg('Could not start capture.');$('error').textContent=e.message}await refresh()};
+$('stop').onclick=async()=>{try{msg((await post('/api/stop')).message)}catch(e){msg(e.message)}await refresh()};
+$('clear').onclick=async()=>{try{msg((await post('/api/clear')).message)}catch(e){msg(e.message)}await refresh()};
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function refresh(){try{const d=await(await fetch('/api/status')).json();$('state').textContent=d.running?'Running':'Stopped';$('count').textContent=d.count;$('activeInterface').textContent=d.interface||'—';$('start').disabled=d.running;$('stop').disabled=!d.running;$('interface').disabled=d.running;
+if(d.error)$('error').textContent=d.error;
+$('packetRows').innerHTML=d.packets.length?d.packets.map(p=>`<tr><td>${esc(p.time)}</td><td>${esc(p.source)}</td><td>${esc(p.destination)}</td><td class="tag">${esc(p.protocol)}</td><td>${esc(p.source_port)}</td><td>${esc(p.destination_port)}</td><td>${esc(p.length)}</td><td class="payload" title="${esc(p.payload)}">${esc(p.payload)}</td></tr>`).join(''):'<tr><td colspan="8" class="muted">No packets captured yet. Start capture, then generate network traffic.</td></tr>';
+}catch(e){msg('Dashboard could not retrieve capture status.')}}
+refresh();setInterval(refresh,1000);
+</script></body></html>

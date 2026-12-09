@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secure Coding Review Dashboard</title>
+<style>
+:root{color-scheme:dark;--bg:#0a1220;--panel:#111d30;--line:#293a52;--muted:#9aabc1;--text:#edf3fb;--blue:#4aa8ff;--red:#ff6878;--amber:#f2bd58;--green:#5ac69a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 Inter,Segoe UI,Arial,sans-serif}
+header{padding:25px 5%;background:#0e1a2c;border-bottom:1px solid var(--line)}h1{margin:0;font-size:25px}header p{margin:5px 0 0;color:var(--muted)}
+main{width:min(1250px,92%);margin:25px auto}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:16px}
+.intro{padding:17px 19px}.intro h2,.section-head h2{font-size:17px;margin:0 0 7px}.muted{color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:15px 0}.stat{padding:15px}.stat small{color:var(--muted);display:block}.stat strong{font-size:24px}
+.section-head{padding:15px 18px;border-bottom:1px solid var(--line)}.findings{padding:5px 18px}
+.finding{padding:15px 0;border-bottom:1px solid var(--line)}.finding:last-child{border-bottom:0}.finding-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.finding h3{font-size:15px;margin:0}.pill{font-size:11px;font-weight:700;padding:3px 8px;border-radius:20px;background:#26364d}.High{color:var(--red)}.Medium{color:var(--amber)}.Low{color:#8ac6ff}
+.meta{font-size:12px;color:var(--muted);margin:4px 0 8px}.finding p{margin:5px 0}.finding b{color:#c5d4e7}
+.upload{padding:18px}.upload h2{font-size:17px;margin:0 0 8px}input[type=file]{max-width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;background:#0b1728;color:var(--text)}button{padding:10px 15px;border-radius:8px;border:1px solid var(--blue);background:var(--blue);color:#071626;font-weight:700;cursor:pointer;margin-left:7px}button:disabled{opacity:.5;cursor:wait}#scanMessage{color:var(--muted);margin-top:10px}.scan-results{padding:0 18px 14px}
+.note{font-size:12px;color:var(--muted);margin:10px 2px}
+@media(max-width:650px){.stats{grid-template-columns:repeat(2,1fr)}button{margin:10px 0 0}}
+</style></head>
+<body>
+<header><h1>Secure Coding Review Dashboard</h1><p>Python application audit · vulnerability findings · static analysis · remediation guidance</p></header>
+<main>
+<section class="panel intro">
+ <h2>Audit scope</h2>
+ <div class="muted">Language: Python · Framework: Flask · Target: sample user-lookup web application · Methods: manual source review and Bandit static analysis.</div>
+</section>
+<section class="stats">
+ <div class="panel stat"><small>Findings identified</small><strong id="total">4</strong></div>
+ <div class="panel stat"><small>High severity</small><strong class="High" id="high">2</strong></div>
+ <div class="panel stat"><small>Medium severity</small><strong class="Medium" id="medium">2</strong></div>
+ <div class="panel stat"><small>Low severity</small><strong class="Low" id="low">0</strong></div>
+</section>
+<section class="panel">
+ <div class="section-head"><h2>Manual code review findings</h2><span class="muted">Based on the included vulnerable sample</span></div>
+ <div class="findings" id="manualFindings">
+ {% for f in findings %}
+ <article class="finding">
+  <div class="finding-top"><span class="pill {{f.severity}}">{{f.severity}}</span><h3>{{f.id}} — {{f.category}}</h3></div>
+  <div class="meta">{{f.file}} · Line {{f.line}}</div>
+  <p><b>Issue:</b> {{f.issue}}</p><p><b>Impact:</b> {{f.impact}}</p><p><b>Recommendation:</b> {{f.recommendation}}</p>
+ </article>
+ {% endfor %}
+ </div>
+</section>
+<section class="panel upload">
+ <h2>Run static analysis on your own Python file</h2>
+ <p class="muted">Upload a .py source file. The backend runs Bandit against a temporary copy. Uploaded code is not executed.</p>
+ <form id="scanForm"><input type="file" name="source" id="source" accept=".py" required><button id="scanButton">Scan with Bandit</button></form>
+ <div id="scanMessage">Bandit findings will appear below.</div>
+ <div class="scan-results" id="scanResults"></div>
+</section>
+<p class="note">Training project only. Static analysis can miss vulnerabilities and may report false positives. Review findings manually before deciding severity. Do not upload secrets or confidential source code.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+$('scanForm').addEventListener('submit',async e=>{
+ e.preventDefault();const file=$('source').files[0];if(!file)return;
+ const data=new FormData();data.append('source',file);
+ $('scanButton').disabled=true;$('scanMessage').textContent='Scanning file…';$('scanResults').innerHTML='';
+ try{
+  const response=await fetch('/api/scan',{method:'POST',body:data});const result=await response.json();
+  if(!response.ok||!result.ok)throw new Error(result.message||'Scan failed');
+  $('scanMessage').textContent=result.message;
+  $('scanResults').innerHTML=result.findings.length?result.findings.map(f=>`<article class="finding">
+   <div class="finding-top"><span class="pill ${esc(f.severity)}">${esc(f.severity)}</span><h3>${esc(f.id)} — ${esc(f.category)}</h3></div>
+   <div class="meta">${esc(f.file)} · Line ${esc(f.line)}</div><p><b>Finding:</b> ${esc(f.issue)}</p><p><b>Reference:</b> ${esc(f.recommendation)}</p></article>`).join(''):'<p class="muted">No Bandit findings reported. This does not prove the code is secure.</p>';
+ }catch(err){$('scanMessage').textContent=err.message}
+ finally{$('scanButton').disabled=false}
+});
+</script></body></html>
